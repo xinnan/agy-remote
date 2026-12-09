@@ -2,7 +2,7 @@
 
 [English](./README_EN.md) | 简体中文
 
-基于 Antigravity 官方 Sidecar 与 Lifecycle Hooks 机制的手机端远程控制看板（Android 原生壳 App + 零依赖 PWA），让你通过自己的个人内网组网（EasyTier / Tailscale / ZeroTier / WireGuard / 局域网）在手机上随时监控并交互桌面端 Antigravity 会话。
+基于 Antigravity 官方 Sidecar 与 Lifecycle Hooks 机制的手机端远程控制看板（Android / iOS 27 液态玻璃原生壳 App + 零依赖 PWA），让你通过自己的个人内网组网（EasyTier / Tailscale / ZeroTier / WireGuard / 局域网）在手机上随时监控并交互桌面端 Antigravity 会话。
 
 > **免责声明**：本项目为社区开源工具，非 Antigravity 官方出品。所有功能均通过官方 Sidecar 接口（`agentapi`、`product.v1.ConversationService`）、只读本地数据与官方 Lifecycle Hooks 实现，不读取 OAuth 凭据，不涉及任何协议绕过。
 
@@ -109,6 +109,23 @@ AGY_KEY_ALIAS=agyremote \
 AGY_KEY_PASS=xxx \
 bash android/build.sh
 ```
+
+### 构建 iOS IPA（iOS 27 液态玻璃原生壳 + Codemagic 云端打包）
+
+iOS 源码位于 `ios/`，基于原生 Swift / UIKit + iOS 27 Liquid Glass（`UIGlassEffect`、`UIGlassContainerEffect`、`.glass()` / `.prominentGlass()` 按钮及可切换的 WebView 液态玻璃界面），单 Target 零第三方依赖、无需特殊 Entitlements：
+
+- **方式一：Codemagic 云端打包（推荐，Linux / Windows 无需 Mac）**
+  1. 在 [Codemagic](https://codemagic.io/) 导入本仓库（自动识别根目录 `codemagic.yaml`）。
+  2. 选择 **`ios-unsigned-ipa`** 工作流（运行在免费额度内的 `mac_mini_m2`），点击 **Start new build**。
+  3. 构建完成后在 **Artifacts** 下载 `agy-remote-v*.ipa`，通过 AltStore / SideStore / Sideloadly / TrollStore / 爱思助手等工具签名安装到 iPhone。
+  4. 如已拥有 Apple 开发者证书，也可配置证书后运行 **`ios-signed-ipa`** 工作流直接产出已签名 IPA。
+- **方式二：本地 macOS（Xcode 27+）构建**
+  ```bash
+  brew install xcodegen
+  bash ios/build.sh
+  ```
+
+> **iOS 后台提醒说明**：iOS App 已完整接入本地通知、SSE 提醒流、切后台保活窗口（`beginBackgroundTask`）与 `BGAppRefreshTask` 周期拉取（`/api/notifications/recent`）；但受限于 iOS 系统对后台长连接的休眠策略（且本项目为纯内网零云端架构，不经 APNs 中转），切到后台约 30 秒后长连接会被系统挂起，改为依赖系统后台刷新或回到前台即时同步。
 
 ### 卸载
 ```bash

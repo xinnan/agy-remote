@@ -1,0 +1,77 @@
+workflows:
+  ios-unsigned-ipa:
+    name: iOS 27 Unsigned IPA (Liquid Glass)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      vars:
+        AGY_IOS_BUNDLE_ID: "dev.agyremote.app"
+        AGY_IOS_DEPLOYMENT_TARGET: "27.0"
+    scripts:
+      - name: Print Xcode and iOS SDK versions
+        script: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          fi
+          xcodegen --version
+      - name: Build unsigned iOS IPA
+        script: |
+          bash ios/build.sh
+    artifacts:
+      - ios/dist/*.ipa
+      - ios/dist/SHA256SUMS.txt
+
+  ios-signed-ipa:
+    name: iOS 27 Signed IPA (Apple Developer)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+      # To use signed builds on Codemagic, configure an App Store Connect integration
+      # or upload your .p12 certificate + .mobileprovision profile via Codemagic UI
+      # (Code signing identities / Environment variable groups), then uncomment below:
+      # ios_signing:
+      #   distribution_type: ad_hoc # development | ad_hoc | app_store
+      #   bundle_identifier: dev.agyremote.app
+      vars:
+        XCODE_PROJECT: "ios/AGYRemote.xcodeproj"
+        XCODE_SCHEME: "AGYRemote"
+        AGY_IOS_BUNDLE_ID: "dev.agyremote.app"
+        AGY_IOS_DEPLOYMENT_TARGET: "27.0"
+    scripts:
+      - name: Print Xcode and iOS SDK versions
+        script: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Install XcodeGen and generate Xcode project
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+          fi
+          AGY_IOS_GENERATE_ONLY=1 bash ios/build.sh
+      - name: Set up code signing profiles
+        script: |
+          keychain initialize
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build signed IPA
+        script: |
+          SDK_VER="$(xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || echo "27.0")"
+          REQ_TARGET="${AGY_IOS_DEPLOYMENT_TARGET:-27.0}"
+          if [ "${SDK_VER%%.*}" -lt "${REQ_TARGET%%.*}" ]; then
+            DEPLOY_TARGET="$SDK_VER"
+          else
+            DEPLOY_TARGET="$REQ_TARGET"
+          fi
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME" \
+            --archive-xcargs "PRODUCT_BUNDLE_IDENTIFIER=$AGY_IOS_BUNDLE_ID IPHONEOS_DEPLOYMENT_TARGET=$DEPLOY_TARGET"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
