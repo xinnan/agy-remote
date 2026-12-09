@@ -499,8 +499,8 @@ final class ServerConfigViewController: UIViewController, UITextFieldDelegate {
         }
 
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 5
-        cfg.timeoutIntervalForResource = 10
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 15
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: cfg)
 

@@ -122,6 +122,7 @@ final class MainViewController: UIViewController, WKNavigationDelegate, WKUIDele
         config.userContentController = controller
         config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
+        config.upgradeKnownHostsToHTTPS = false
         config.applicationNameForUserAgent = "AGYRemoteApp/\(BoardConfig.appVersion)"
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
