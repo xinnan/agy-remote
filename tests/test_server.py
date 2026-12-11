@@ -478,5 +478,77 @@ print({self.SAMPLE_AGY_OUTPUT!r})
             self.assertIn("agy", snap["error"])
 
 
+class TestSendMessageAsUser(unittest.TestCase):
+    def test_send_message_prefers_as_user_and_falls_back(self):
+        cid = "55555555-6666-7777-8888-999999999999"
+        with tempfile.TemporaryDirectory() as tmp:
+            token = "msg-test-token"
+            mod = _load_server_module(
+                {
+                    "ANTIGRAVITY_APP_DATA_DIR": tmp,
+                    "BOARD_SIDECAR_ID": "agy-remote-msg-test",
+                    "BOARD_BIND_HOST": "127.0.0.1",
+                    "BOARD_PORT": "0",
+                    "BOARD_ACCESS_TOKEN": token,
+                }
+            )
+            calls: list[list[str]] = []
+
+            def fake_run_ok(args, timeout=20.0):
+                calls.append(list(args))
+                return True, "sent", ""
+
+            mod.run_agentapi = fake_run_ok
+            httpd = mod.BoardHTTPServer(("127.0.0.1", 0), mod.BoardHandler)
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            auth_hdr = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+            try:
+                def post_msg(payload: dict):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        f"/api/conversations/{cid}/messages",
+                        body=json.dumps(payload).encode("utf-8"),
+                        headers=auth_hdr,
+                    )
+                    resp = conn.getresponse()
+                    data = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    return resp.status, data
+
+                # 1. Preferred sidecar --as-user path (clean user content, no [手机远程] tag)
+                st, body = post_msg({"content": "帮我看下这个 PR"})
+                self.assertEqual(st, 200)
+                self.assertEqual(body["method"], "agentapi send-message --as-user")
+                self.assertEqual(
+                    calls[-1],
+                    ["send-message", "--as-user", "--", cid, "帮我看下这个 PR"],
+                )
+
+                # 2. Fallback when older agentapi rejects --as-user
+                calls.clear()
+
+                def fake_run_legacy(args, timeout=20.0):
+                    calls.append(list(args))
+                    if "--as-user" in args:
+                        return False, "", "flag provided but not defined: -as-user"
+                    return True, "sent-legacy", ""
+
+                mod.run_agentapi = fake_run_legacy
+                st2, body2 = post_msg({"content": "继续执行"})
+                self.assertEqual(st2, 200)
+                self.assertEqual(body2["method"], "agentapi send-message")
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(
+                    calls[1],
+                    ["send-message", "--title=MobileBoard", "--", cid, "[手机远程] 继续执行"],
+                )
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

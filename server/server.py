@@ -4209,16 +4209,39 @@ class BoardHandler(BaseHTTPRequestHandler):
             if att_block:
                 content = f"{content}\n\n{att_block}" if content else f"请查看以下附件：\n\n{att_block}"
             msg_title = str(body.get("title") or "MobileBoard").strip()
+            model = str(body.get("model") or "").strip()
             tagged_content = content if content.startswith("[手机远程]") else f"[手机远程] {content}"
 
             t0 = time.time()
             _clear_stop_flag(cid)
             _touch_mobile_session(cid, source="message")
-            args = ["send-message", f"--title={msg_title}", "--", cid, tagged_content]
-            ok, stdout, stderr = run_agentapi(args, timeout=20.0)
+
+            # Preferred: send as a real user message (sidecar-only --as-user) so desktop
+            # Antigravity displays the user bubble directly instead of hiding it as a system message.
+            as_user_args = ["send-message", "--as-user"]
+            if model:
+                as_user_args.append(f"--model={model}")
+            as_user_args.extend(["--", cid, content])
+            send_method = "agentapi send-message --as-user"
+            ok, stdout, stderr = run_agentapi(as_user_args, timeout=20.0)
+            if not ok:
+                err_low = f"{stderr}\n{stdout}".lower()
+                if any(
+                    tok in err_low
+                    for tok in (
+                        "unknown flag",
+                        "flag provided but not defined",
+                        "--as-user",
+                        "only available to sidecars",
+                    )
+                ):
+                    fallback_args = ["send-message", f"--title={msg_title}", "--", cid, tagged_content]
+                    send_method = "agentapi send-message"
+                    ok, stdout, stderr = run_agentapi(fallback_args, timeout=20.0)
+
             dur = int((time.time() - t0) * 1000)
             if not ok:
-                log(f"agentapi send-message to {cid} failed ({dur}ms): {stderr or stdout}")
+                log(f"{send_method} to {cid} failed ({dur}ms): {stderr or stdout}")
                 self._send_json(
                     502, {"error": f"发送失败: {stderr or stdout or 'agentapi 返回错误'}"}
                 )
@@ -4231,12 +4254,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             _mark_conversation_read(cid, act["last_reply_at"], act["last_step"], activity=act)
             _record_recent_send(cid, act)
             _mark_cid_auto_watched(cid)
-            log(f"Sent message to {cid} via agentapi ({dur}ms, attachments={att_cnt})")
+            log(f"Sent message to {cid} via {send_method} ({dur}ms, attachments={att_cnt})")
             self._send_json(
                 200,
                 {
                     "ok": True,
-                    "method": "agentapi send-message",
+                    "method": send_method,
                     "duration_ms": dur,
                     "stdout": stdout[:300],
                 },
